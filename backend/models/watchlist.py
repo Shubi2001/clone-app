@@ -15,7 +15,7 @@ class ContentItem(BaseModel):
     trailer: Optional[str] = None
 
 class WatchlistItem(BaseModel):
-    _id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     userId: str
     contentId: int
     content: ContentItem
