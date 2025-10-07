@@ -1,41 +1,118 @@
 import React, { useState, useEffect } from 'react';
 import { Play, Info, Plus, Check } from 'lucide-react';
+import axios from 'axios';
 import Navbar from '../components/Navbar';
 import ContentRow from '../components/ContentRow';
 import VideoModal from '../components/VideoModal';
-import { mockMovies, getFeaturedContent } from '../mock';
 import { Button } from '../components/ui/button';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+const USER_ID = 'demo-user'; // Hardcoded for MVP
 
 const HomePage = () => {
   const [featuredContent, setFeaturedContent] = useState(null);
   const [selectedVideo, setSelectedVideo] = useState(null);
   const [myList, setMyList] = useState([]);
+  const [trending, setTrending] = useState([]);
+  const [popular, setPopular] = useState([]);
+  const [topRated, setTopRated] = useState([]);
+  const [action, setAction] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setFeaturedContent(getFeaturedContent());
-    // Load myList from localStorage
-    const saved = localStorage.getItem('netflixMyList');
-    if (saved) {
-      setMyList(JSON.parse(saved));
-    }
+    fetchAllContent();
+    fetchMyList();
   }, []);
+
+  const fetchAllContent = async () => {
+    try {
+      setLoading(true);
+      
+      const [featuredRes, trendingRes, popularRes, topRatedRes, actionRes] = await Promise.all([
+        axios.get(`${API}/content/featured`),
+        axios.get(`${API}/content/trending`),
+        axios.get(`${API}/content/popular`),
+        axios.get(`${API}/content/top-rated`),
+        axios.get(`${API}/content/action`),
+      ]);
+
+      setFeaturedContent(featuredRes.data);
+      setTrending(trendingRes.data.results);
+      setPopular(popularRes.data.results);
+      setTopRated(topRatedRes.data.results);
+      setAction(actionRes.data.results);
+    } catch (error) {
+      console.error('Failed to fetch content:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchMyList = async () => {
+    try {
+      const response = await axios.get(`${API}/watchlist?userId=${USER_ID}`);
+      setMyList(response.data.results);
+      // Also update localStorage for offline access
+      localStorage.setItem('netflixMyList', JSON.stringify(response.data.results));
+    } catch (error) {
+      console.error('Failed to fetch watchlist:', error);
+      // Fallback to localStorage
+      const saved = localStorage.getItem('netflixMyList');
+      if (saved) {
+        setMyList(JSON.parse(saved));
+      }
+    }
+  };
 
   const isInMyList = (id) => myList.some(item => item.id === id);
 
-  const toggleMyList = (content) => {
-    let updated;
-    if (isInMyList(content.id)) {
-      updated = myList.filter(item => item.id !== content.id);
-    } else {
-      updated = [...myList, content];
+  const toggleMyList = async (content) => {
+    try {
+      if (isInMyList(content.id)) {
+        // Remove from watchlist
+        await axios.post(`${API}/watchlist/remove`, {
+          userId: USER_ID,
+          contentId: content.id
+        });
+        const updated = myList.filter(item => item.id !== content.id);
+        setMyList(updated);
+        localStorage.setItem('netflixMyList', JSON.stringify(updated));
+      } else {
+        // Add to watchlist
+        await axios.post(`${API}/watchlist/add`, {
+          userId: USER_ID,
+          content: content
+        });
+        const updated = [...myList, content];
+        setMyList(updated);
+        localStorage.setItem('netflixMyList', JSON.stringify(updated));
+      }
+    } catch (error) {
+      console.error('Failed to update watchlist:', error);
+      // Fallback to localStorage only
+      let updated;
+      if (isInMyList(content.id)) {
+        updated = myList.filter(item => item.id !== content.id);
+      } else {
+        updated = [...myList, content];
+      }
+      setMyList(updated);
+      localStorage.setItem('netflixMyList', JSON.stringify(updated));
     }
-    setMyList(updated);
-    localStorage.setItem('netflixMyList', JSON.stringify(updated));
   };
 
   const handlePlay = (content) => {
     setSelectedVideo(content);
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#141414] flex items-center justify-center">
+        <div className="text-white text-2xl">Loading...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#141414]">
@@ -95,34 +172,42 @@ const HomePage = () => {
 
       {/* Content Rows */}
       <div className="space-y-8 px-12 pb-20">
-        <ContentRow
-          title="Trending Now"
-          contents={mockMovies.trending}
-          onPlay={handlePlay}
-          onToggleMyList={toggleMyList}
-          isInMyList={isInMyList}
-        />
-        <ContentRow
-          title="Popular on Netflix"
-          contents={mockMovies.popular}
-          onPlay={handlePlay}
-          onToggleMyList={toggleMyList}
-          isInMyList={isInMyList}
-        />
-        <ContentRow
-          title="Top Rated"
-          contents={mockMovies.topRated}
-          onPlay={handlePlay}
-          onToggleMyList={toggleMyList}
-          isInMyList={isInMyList}
-        />
-        <ContentRow
-          title="Action Movies"
-          contents={mockMovies.action}
-          onPlay={handlePlay}
-          onToggleMyList={toggleMyList}
-          isInMyList={isInMyList}
-        />
+        {trending.length > 0 && (
+          <ContentRow
+            title="Trending Now"
+            contents={trending}
+            onPlay={handlePlay}
+            onToggleMyList={toggleMyList}
+            isInMyList={isInMyList}
+          />
+        )}
+        {popular.length > 0 && (
+          <ContentRow
+            title="Popular on Netflix"
+            contents={popular}
+            onPlay={handlePlay}
+            onToggleMyList={toggleMyList}
+            isInMyList={isInMyList}
+          />
+        )}
+        {topRated.length > 0 && (
+          <ContentRow
+            title="Top Rated"
+            contents={topRated}
+            onPlay={handlePlay}
+            onToggleMyList={toggleMyList}
+            isInMyList={isInMyList}
+          />
+        )}
+        {action.length > 0 && (
+          <ContentRow
+            title="Action Movies"
+            contents={action}
+            onPlay={handlePlay}
+            onToggleMyList={toggleMyList}
+            isInMyList={isInMyList}
+          />
+        )}
         {myList.length > 0 && (
           <ContentRow
             title="My List"
